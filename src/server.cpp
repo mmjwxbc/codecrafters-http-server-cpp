@@ -168,11 +168,15 @@ string HttpServer::handle_echo(Request &request) {
     respond << "Content-Type: text/plain\r\n";
     respond << "Content-Encoding: " << "gzip\r\n";
 
-    respond << "Content-Length: " << output.size() << "\r\n";
+    respond << "Content-Length: " << output.size();
     respond << "\r\n\r\n";
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
     respond << body_str;
+    for(int i = 0; i < body_str.size(); i++) {
+      printf("%02x ", (uint8_t)body_str[i]);
+    }
+    puts("");
   } else {
     respond << "Content-Type: text/plain\r\n";
     respond << "Content-Length: " << echo_str.size();
@@ -206,7 +210,7 @@ string HttpServer::handle_user_agent(Request &request) {
     respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
     respond << "Content-Encoding: " << "gzip\r\n";
 
-    respond << "Content-Length: " << output.size() << "\r\n";
+    respond << "Content-Length: " << output.size();
     respond << "\r\n\r\n";
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
@@ -277,7 +281,7 @@ string HttpServer::handle_files(Request &request) {
 
       respond << "Content-Type: application/octet-stream\r\n";
       respond << "Content-Encoding: " << "gzip\r\n";
-      respond << "Content-Length: " << output.size() << "\r\n";
+      respond << "Content-Length: " << output.size();
 
       respond << "\r\n\r\n";
       string body_str(reinterpret_cast<const char *>(output.data()),

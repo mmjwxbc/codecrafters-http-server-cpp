@@ -2,37 +2,31 @@
 #include <stdlib.h>
 #include <cstring>
 
-bool gzip_compress(const std::string& input, std::vector<unsigned char>& output){
+bool gzip_compress(const std::string& input, std::vector<unsigned char>& output) {
+    output.clear();
+
     z_stream zs;
     memset(&zs, 0, sizeof(zs));
 
-    if (deflateInit2(&zs, Z_DEFAULT_COMPRESSION, Z_DEFLATED, 31, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
+    zs.next_in   = (Bytef*)input.data();
+    zs.avail_in  = input.size();
+
+    // windowBits = 16+15 表示生成 gzip 格式
+    if (deflateInit2(&zs, Z_BEST_COMPRESSION, Z_DEFLATED, 16+15, 8, Z_DEFAULT_STRATEGY) != Z_OK) {
         return false;
     }
 
-    zs.next_in = (Bytef*)input.data();
-    zs.avail_in = input.size();
-
     int ret;
-    char out_buffer[32768];
-
+    char outbuf[1024];
     do {
-        zs.next_out = reinterpret_cast<Bytef*>(out_buffer);
-        zs.avail_out = sizeof(out_buffer);
-
+        zs.next_out = reinterpret_cast<Bytef*>(outbuf);
+        zs.avail_out = sizeof(outbuf);
         ret = deflate(&zs, Z_FINISH);
-        if (output.size() == 0) {
-            output.reserve(zs.total_in);
-        }
-
-        output.insert(output.end(), out_buffer, out_buffer + sizeof(out_buffer) - zs.avail_out);
+        size_t have = sizeof(outbuf) - zs.avail_out;
+        output.insert(output.end(), (unsigned char*)outbuf, (unsigned char*)outbuf + have);
     } while (ret == Z_OK);
 
     deflateEnd(&zs);
 
-    if (ret != Z_STREAM_END) {
-        return false;
-    }
-
-    return true;
+    return (ret == Z_STREAM_END);
 }
