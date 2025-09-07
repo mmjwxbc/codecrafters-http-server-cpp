@@ -155,17 +155,23 @@ string HttpServer::handle_echo(Request &request) {
   string echo_str = url.substr(6);
   ostringstream respond;
   respond << "HTTP/1.1 200 OK\r\n";
-           // CRLF that marks the end of the
-                                             // status line
+  // CRLF that marks the end of the
+  // status line
+  auto headers = request.get_headers();
   auto header_values = request.get_header_values();
-  if (header_values.find("Accept-Encoding") != header_values.end()) {
+  if (headers.find("Accept-Encoding") != headers.end() &&
+      header_values["Accept-Encoding"] == "gzip") {
+
     vector<unsigned char> output;
     gzip_compress(echo_str, output);
-    respond << "Content-Encoding: " << header_values["Accept-Encoding"] << "\r\n";
+
     respond << "Content-Type: text/plain\r\n";
+    respond << "Content-Encoding: " << header_values["Accept-Encoding"]
+            << "\r\n";
     respond << "Content-Length: " << output.size() << "\r\n";
     respond << "\r\n\r\n";
-    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
+    string body_str(reinterpret_cast<const char *>(output.data()),
+                    output.size());
     respond << body_str;
   } else {
     respond << "Content-Type: text/plain\r\n";
@@ -189,17 +195,22 @@ string HttpServer::handle_user_agent(Request &request) {
   ostringstream respond;
   auto header_values = request.get_header_values();
   respond << "HTTP/1.1 200 OK\r\n";
-                                            // status line
+  // status line
   auto headers = request.get_header_values();
-  if (headers.find("Accept-Encoding") != headers.end()) {
+  if (headers.find("Accept-Encoding") != headers.end() &&
+      header_values["Accept-Encoding"] == "gzip") {
+
     vector<unsigned char> output;
     gzip_compress(header_values["Accept-Encoding"], output);
-    respond << "Content-Encoding: " << header_values["Accept-Encoding"] << "\r\n";
 
-     respond   << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
+    respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
+    respond << "Content-Encoding: " << header_values["Accept-Encoding"]
+            << "\r\n";
+
     respond << "Content-Length: " << output.size() << "\r\n";
     respond << "\r\n\r\n";
-    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
+    string body_str(reinterpret_cast<const char *>(output.data()),
+                    output.size());
     respond << body_str;
   } else {
     respond << "Content-Length: " << header_values["User-Agent"].size();
@@ -259,16 +270,20 @@ string HttpServer::handle_files(Request &request) {
     auto header_values = request.get_header_values();
     buf << file.rdbuf();
     respond << "HTTP/1.1 200 OK\r\n";
-    if (headers.find("Accept-Encoding") != headers.end()) {
+    if (headers.find("Accept-Encoding") != headers.end() &&
+        header_values["Accept-Encoding"] == "gzip") {
       vector<unsigned char> output;
       gzip_compress(buf.str(), output);
-    respond << "Content-Encoding: " << header_values["Accept-Encoding"] << "\r\n";
-      respond << "Content-Length: " << output.size() << "\r\n";
+
       respond << "Content-Type: application/octet-stream\r\n";
-      respond << headers["Accept-Encoding"];
+      respond << "Content-Encoding: " << header_values["Accept-Encoding"]
+              << "\r\n";
+      respond << "Content-Length: " << output.size() << "\r\n";
+
       respond << "\r\n\r\n";
-    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
-    respond << body_str;
+      string body_str(reinterpret_cast<const char *>(output.data()),
+                      output.size());
+      respond << body_str;
     } else {
       respond << "Content-Type: application/octet-stream\r\n";
       respond << "Content-Length: " << buf.str().size();
