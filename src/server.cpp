@@ -172,7 +172,7 @@ int HttpServer::parse_con_len(string &request, size_t con_len_pos,
 }
 
 string HttpServer::handle_echo(string &url) {
-  string echo_str = url.substr(5);
+  string echo_str = url.substr(6);
   ostringstream respond;
   respond << "HTTP/1.1 200 OK\r\n"
           << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
