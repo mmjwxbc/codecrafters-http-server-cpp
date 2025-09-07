@@ -160,7 +160,7 @@ string HttpServer::handle_echo(Request &request) {
   auto headers = request.get_headers();
   auto header_values = request.get_header_values();
   if (headers.find("Accept-Encoding") != headers.end() &&
-      header_values["Accept-Encoding"] == "gzip") {
+      header_values["Accept-Encoding"].find("gzip") != string::npos) {
 
     vector<unsigned char> output;
     gzip_compress(echo_str, output);
@@ -198,7 +198,7 @@ string HttpServer::handle_user_agent(Request &request) {
   // status line
   auto headers = request.get_header_values();
   if (headers.find("Accept-Encoding") != headers.end() &&
-      header_values["Accept-Encoding"] == "gzip") {
+      header_values["Accept-Encoding"].find("gzip") != string::npos) {
 
     vector<unsigned char> output;
     gzip_compress(header_values["Accept-Encoding"], output);
@@ -272,7 +272,7 @@ string HttpServer::handle_files(Request &request) {
     buf << file.rdbuf();
     respond << "HTTP/1.1 200 OK\r\n";
     if (headers.find("Accept-Encoding") != headers.end() &&
-        header_values["Accept-Encoding"] == "gzip") {
+        header_values["Accept-Encoding"].find("gzip") != string::npos) {
       vector<unsigned char> output;
       gzip_compress(buf.str(), output);
 
