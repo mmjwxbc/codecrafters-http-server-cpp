@@ -5,7 +5,7 @@ int Request::parse_request(string request) {
     size_t fir_crlf_pos = request.find("\r\n", 0), header_end_pos = request.find("\r\n\r\n");
     this->start_line = request.substr(0, fir_crlf_pos);
     this->request_body = request.substr(header_end_pos + 4);
-    return parse_request_line() && parse_header(std::move(request.substr(fir_crlf_pos + 2, header_end_pos + 2 - fir_crlf_pos)));
+    return parse_request_line() && parse_header(request.substr(fir_crlf_pos + 2, header_end_pos + 4 - fir_crlf_pos - 2));
 }
 
 Request::Request(string request) {
@@ -30,10 +30,12 @@ int Request::parse_request_line() {
         p++;       
     }
     this->http_version = start_line.substr(prev, p - prev);
-    return 0;
+    return 1;
 }
 
 int Request::parse_header(const string &headers) {
+    cout << "headers = " << endl;
+    cout << headers << endl;
     size_t p = 0;
     size_t headers_end_pos = headers.find("\r\n\r\n");
     while(p < headers_end_pos) {
