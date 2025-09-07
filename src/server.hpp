@@ -13,7 +13,8 @@ class HttpServer {
         int recv_request(string &request, int client_fd);
         int send_respond(string &respond, int client_fd);
         string handle_echo(string &url);
-        string handle_user_agent(Request &request, int client_fd);        
+        string handle_user_agent(Request &request, int client_fd);     
+        int handle_client_request(int client_fd);   
 
     public:
         HttpServer(uint16_t port) : port(port) {};

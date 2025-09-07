@@ -12,6 +12,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include "threadpool.h"
 using namespace std;
 int HttpServer::run() {
   // Flush after every cout / cerr
@@ -58,36 +59,13 @@ int HttpServer::run() {
 
   struct sockaddr_in client_addr;
   int client_addr_len = sizeof(client_addr);
-
+  ThreadPool pool(connection_backlog);
   cout << "Waiting for a client to connect...\n";
-
-  int client_fd = accept(server_fd, (struct sockaddr *)&client_addr,
-                         (socklen_t *)&client_addr_len);
-  cout << "Client connected\n";
-
-  string request_buffer;
-  size_t request_length;
-  if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
-    cerr << "failed to recv a complete request" << endl;
-    request_buffer.clear();
-  }
-
-  Request request(request_buffer.substr(0, request_length));
-  request_buffer.erase(0, request_length);
-
-  string url = request.parse_url();
-  if (url == "/") {
-    string respond("HTTP/1.1 200 OK\r\n\r\n");
-    send_respond(respond, client_fd);
-  } else if (url.starts_with("/echo/")) {
-    string respond = handle_echo(url);
-    send_respond(respond, client_fd);
-  } else if(url.starts_with("/user-agent")) {
-    string respond = handle_user_agent(request, client_fd);
-    send_respond(respond, client_fd);
-  } else {
-    string respond("HTTP/1.1 404 Not Found\r\n\r\n");
-    send_respond(respond, client_fd);
+  while (true) {
+    int client_fd = accept(server_fd, (struct sockaddr *)&client_addr,
+                           (socklen_t *)&client_addr_len);
+    // cout << "Client connected\n";
+    pool.enqueue(&HttpServer::handle_client_request, this, client_fd);
   }
 
   close(server_fd);
@@ -187,12 +165,43 @@ int HttpServer::send_respond(string &respond, int client_fd) {
 }
 
 string HttpServer::handle_user_agent(Request &request, int client_fd) {
-    ostringstream respond;
-    auto header_values = request.get_header_values();
-    respond << "HTTP/1.1 200 OK\r\n"
-    << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
-                                        // status line
-    << "Content-Length: " << header_values["User-Agent"].size() << "\r\n\r\n"
-    << header_values["User-Agent"].data();
-    return respond.str();
+  ostringstream respond;
+  auto header_values = request.get_header_values();
+  respond << "HTTP/1.1 200 OK\r\n"
+          << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
+                                            // status line
+          << "Content-Length: " << header_values["User-Agent"].size()
+          << "\r\n\r\n"
+          << header_values["User-Agent"].data();
+  return respond.str();
+}
+
+int HttpServer::handle_client_request(int client_fd) {
+  string request_buffer;
+  size_t request_length;
+  if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
+    cerr << "failed to recv a complete request" << endl;
+    request_buffer.clear();
+    return -1;
+  }
+
+  Request request(request_buffer.substr(0, request_length));
+  request_buffer.erase(0, request_length);
+
+  string url = request.parse_url();
+  if (url == "/") {
+    string respond("HTTP/1.1 200 OK\r\n\r\n");
+    send_respond(respond, client_fd);
+  } else if (url.starts_with("/echo/")) {
+    string respond = handle_echo(url);
+    send_respond(respond, client_fd);
+  } else if (url.starts_with("/user-agent")) {
+    string respond = handle_user_agent(request, client_fd);
+    send_respond(respond, client_fd);
+  } else {
+    string respond("HTTP/1.1 404 Not Found\r\n\r\n");
+    send_respond(respond, client_fd);
+  }
+  close(client_fd);
+  return 0;
 }
