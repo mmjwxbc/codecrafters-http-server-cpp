@@ -33,8 +33,7 @@ int Request::parse_request_line() {
     return 0;
 }
 
-int Request::parse_header(const string &buffer) {
-    string headers = buffer.substr(buffer.find("\r\n") + 2);
+int Request::parse_header(const string &headers) {
     size_t p = 0;
     size_t headers_end_pos = headers.find("\r\n\r\n");
     while(p < headers_end_pos) {
