@@ -79,14 +79,19 @@ int HttpServer::run() {
 }
 
 int HttpServer::recv_request(string &request, int client_fd) {
-  size_t con_len_pos, tra_en_pos, header_end_pos, request_length;
+  size_t con_len_pos, tra_en_pos, header_end_pos, request_length = 0;
   char buffer[65535];
+  // cout << "cur request size = " << request.size() << endl;
+
   while (true) {
     ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
     if (n == 0) {
       cerr << "client close the connection" << endl;
       return -1;
     } else if (n < 0) {
+      if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        return -2;
+      }
       perror("recv failed:");
       return -1;
     } else if (n > 65536) {
@@ -94,7 +99,8 @@ int HttpServer::recv_request(string &request, int client_fd) {
       return -1;
     }
     request.append(buffer, n);
-    if ((header_end_pos = request.find("\r\n\r\n")) != string::npos) {
+
+    if((header_end_pos = request.find("\r\n\r\n")) != string::npos) {
       break;
     }
   }
@@ -169,7 +175,8 @@ Response HttpServer::handle_echo(Request &request) {
     gzip_compress(echo_str, output);
     respond_headers.emplace_back("Content-Type: text/plain\r\n");
     respond_headers.emplace_back("Content-Encoding: gzip\r\n");
-    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) +
+                                 "\r\n");
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
     respond.respond_body = std::move(body_str);
@@ -179,7 +186,8 @@ Response HttpServer::handle_echo(Request &request) {
     // puts("");
   } else {
     respond_headers.emplace_back("Content-Type: text/plain\r\n");
-    respond_headers.emplace_back("Content-Length: " + to_string(echo_str.size()) + "\r\n");
+    respond_headers.emplace_back(
+        "Content-Length: " + to_string(echo_str.size()) + "\r\n");
     respond.respond_body = std::move(echo_str);
   }
 
@@ -197,11 +205,13 @@ int send_bytes(string &data, int client_fd) {
 int HttpServer::send_respond(Response &response, int client_fd) {
   int nbytes = 0;
   nbytes += send_bytes(response.response_line, client_fd);
-  for(auto header : response.headers) {
-      nbytes += send_bytes(header, client_fd);
+  for (auto header : response.headers) {
+    nbytes += send_bytes(header, client_fd);
   }
-  nbytes += send(client_fd, "\r\n", 2, 0);
-  nbytes += send_bytes(response.respond_body, client_fd);
+  // Always send the blank line separating headers and body
+  if(response.headers.empty()) nbytes += send(client_fd, "\r\n\r\n", 4, 0);
+  else nbytes += send(client_fd, "\r\n", 2, 0);
+  if(response.respond_body.size()) nbytes += send_bytes(response.respond_body, client_fd);
   return nbytes;
 }
 
@@ -219,13 +229,16 @@ Response HttpServer::handle_user_agent(Request &request) {
     gzip_compress(header_values["Accept-Encoding"], output);
     respond_headers.emplace_back("Content-Type: text/plain\r\n");
     respond_headers.emplace_back("Content-Encoding: gzip\r\n");
-    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) +
+                                 "\r\n");
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
     respond.respond_body = std::move(body_str);
   } else {
     respond_headers.emplace_back("Content-Type: text/plain\r\n");
-    respond_headers.emplace_back("Content-Length: " + to_string(header_values["User-Agent"].size()) + "\r\n");
+    respond_headers.emplace_back(
+        "Content-Length: " + to_string(header_values["User-Agent"].size()) +
+        "\r\n");
     respond.respond_body = header_values["User-Agent"].data();
   }
   return respond;
@@ -233,46 +246,55 @@ Response HttpServer::handle_user_agent(Request &request) {
 
 int HttpServer::handle_client_request(int client_fd) {
   string request_buffer;
-  size_t request_length;
   bool keep_connect = true, connect_close = false;
-  while(keep_connect) {
-    if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
-      cerr << "failed to recv a complete request" << endl;
-      request_buffer.clear();
+  struct timeval timeout;
+  timeout.tv_sec = 5;
+  timeout.tv_usec = 0;
+  if (setsockopt(client_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+      perror("setsockopt failed for SO_RCVTIMEO");
       return -1;
+  }
+  while (keep_connect) {
+    int request_length = recv_request(request_buffer, client_fd);
+    if(request_length == 0) {
+      break;
     }
-    Request request(request_buffer.substr(0, request_length));
-    // cout << request.get_url() << " " << request.get_method() << endl;
-    if(request.get_http_version() == "HTTP/1.1") {
-      keep_connect = true;
-    } else {
-      keep_connect = false;
-    }
-    auto &header_values = request.get_header_values();
-
-
-    request_buffer.erase(0, request_length);
-    string url = request.get_url();
-    Response response;
-    if (url == "/") {
-      response.response_line = "HTTP/1.1 200 OK\r\n\r\n";
-    } else if (url.starts_with("/echo/")) {
-      response = handle_echo(request);
-    } else if (url.starts_with("/user-agent")) {
-      response = handle_user_agent(request);
-    } else if (url.starts_with("/files/")) {
-      response = handle_files(request);
-    } else {
-      response.response_line = "HTTP/1.1 404 Not Found\r\n\r\n";
-    }
-    if(header_values.find("Connection") != header_values.end()) {
-      if(header_values.at("Connection") == "close") {
+    if (request_length != -2) {
+      Request request(request_buffer.substr(0, request_length));
+      // cout << request.get_url() << " " << request.get_method() << endl;
+      if (request.get_http_version() == "HTTP/1.1") {
+        keep_connect = true;
+      } else {
         keep_connect = false;
-        response.headers.emplace_back("Connection: close\r\n");
       }
+      auto &header_values = request.get_header_values();
+
+      request_buffer.erase(0, request_length);
+      string url = request.get_url();
+      cout << url << " " << request.get_method() << " "
+           << request.get_http_version() << endl;
+      Response response = {};
+      if (url == "/") {
+        response.response_line = "HTTP/1.1 200 OK\r\n";
+      } else if (url.starts_with("/echo/")) {
+        response = handle_echo(request);
+      } else if (url.starts_with("/user-agent")) {
+        response = handle_user_agent(request);
+      } else if (url.starts_with("/files/")) {
+        response = handle_files(request);
+      } else {
+        response.response_line = "HTTP/1.1 404 Not Found\r\n";
+      }
+      if (header_values.find("Connection") != header_values.end()) {
+        if (header_values.at("Connection") == "close") {
+          keep_connect = false;
+          response.headers.emplace_back("Connection: close\r\n");
+        }
+      } else if(request.get_http_version() == "HTTP/1.1"){
+        response.headers.emplace_back("Connection: keep-alive\r\n");
+      }
+      send_respond(response, client_fd);
     }
-    
-    send_respond(response, client_fd);
   }
 
   close(client_fd);
@@ -286,9 +308,9 @@ Response HttpServer::handle_files(Request &request) {
   fs::path filepath = this->dir;
   filepath /= filename;
 
-    Response response;
+  Response response;
   if (method == "GET" && (not filename.size() || not fs::exists(filepath))) {
-    response.response_line = "HTTP/1.1 404 Not Found\r\n\r\n";
+    response.response_line = "HTTP/1.1 404 Not Found\r\n";
     return response;
   }
   if (method == "GET") {
@@ -304,17 +326,21 @@ Response HttpServer::handle_files(Request &request) {
       vector<unsigned char> output;
       gzip_compress(buf.str(), output);
 
-      respond_headers.emplace_back("Content-Type: application/octet-stream\r\n");
+      respond_headers.emplace_back(
+          "Content-Type: application/octet-stream\r\n");
       respond_headers.emplace_back("Content-Encoding: gzip\r\n");
-      respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
+      respond_headers.emplace_back(
+          "Content-Length: " + to_string(output.size()) + "\r\n");
 
       string body_str(reinterpret_cast<const char *>(output.data()),
                       output.size());
       response.respond_body = std::move(body_str);
     } else {
-      respond_headers.emplace_back("Content-Type: application/octet-stream\r\n");
-      respond_headers.emplace_back("Content-Length: " + to_string(buf.str().size()) + "\r\n");
-      response.respond_body = std::move(buf.str().size());
+      respond_headers.emplace_back(
+          "Content-Type: application/octet-stream\r\n");
+      respond_headers.emplace_back(
+          "Content-Length: " + to_string(buf.str().size()) + "\r\n");
+      response.respond_body = buf.str();
     }
     file.close();
     return response;
@@ -322,9 +348,9 @@ Response HttpServer::handle_files(Request &request) {
     ofstream ofile(filepath, std::ios::binary);
     ofile << request.get_request_body().data();
     ofile.close();
-    response.response_line = "HTTP/1.1 201 Created\r\n\r\n";
+    response.response_line = "HTTP/1.1 201 Created\r\n";
   } else {
-    response.response_line =  "HTTP/1.1 301 Not Found\r\n\r\n";
+    response.response_line = "HTTP/1.1 301 Not Found\r\n";
   }
   return response;
 }
