@@ -7,6 +7,7 @@
 #include <cstring>
 #include <iostream>
 #include <netdb.h>
+#include <sstream>
 #include <string>
 #include <sys/socket.h>
 #include <sys/types.h>
@@ -74,19 +75,24 @@ int HttpServer::run() {
   Request request(request_buffer.substr(0, request_length));
   request_buffer.erase(0, request_length);
 
-    string url = request.parse_url();
-    cout << url << endl;
-    if(url != "/") {
-        if (send(client_fd, "HTTP/1.1 404 Not Found\r\n\r\n", 26, 0) != 26) {
-            perror("Failed to send 404 respond:");
-        }
-    } else {
-        if (send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
-            perror("Failed to send 200 respond:");
-        }
-    }
-
-
+  string url = request.parse_url();
+  cout << url << endl;
+  if (url == "/") {
+    // if (send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
+    //   perror("Failed to send 200 respond:");
+    // }
+    string respond("HTTP/1.1 200 OK\r\n\r\n");
+    send_respond(respond, client_fd);
+  } else if (url.starts_with("/echo/")) {
+    string respond = handle_echo(url);
+    send_respond(respond, client_fd);
+  } else {
+    // if (send(client_fd, "HTTP/1.1 404 Not Found\r\n\r\n", 26, 0) != 26) {
+    //   perror("Failed to send 404 respond:");
+    // }
+    string respond("HTTP/1.1 404 Not Found\r\n\r\n");
+    send_respond(respond, client_fd);
+  }
 
   close(server_fd);
 
@@ -163,4 +169,23 @@ int HttpServer::parse_con_len(string &request, size_t con_len_pos,
     cur_length = request.size() - (header_end_pos + 2);
   }
   return cur_length;
+}
+
+string HttpServer::handle_echo(string &url) {
+  string echo_str = url.substr(5);
+  ostringstream respond;
+  respond << "HTTP/1.1 200 OK\r\n"
+          << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
+                                            // status line
+          << "Content-Length: " << echo_str.size() << "\r\n\r\n"
+          << echo_str;
+  return respond.str();
+}
+
+int HttpServer::send_respond(string &respond, int client_fd) {
+  if (send(client_fd, respond.data(), respond.size(), 0) != respond.size()) {
+    return -1;
+    perror("Failed to send respond:");
+  }
+  return respond.size();
 }

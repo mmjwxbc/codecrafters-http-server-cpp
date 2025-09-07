@@ -9,10 +9,11 @@ class HttpServer {
 
         int parse_tra_enc(string &request, size_t tra_enc_pos, size_t header_end_pos, int client_fd);
         int parse_con_len(string &request, size_t tra_enc_pos, size_t header_end_pos, int client_fd);
+        string handle_echo(string &url);
+        int recv_request(string &request, int client_fd);
+        int send_respond(string &respond, int client_fd);
 
-    
     public:
         HttpServer(uint16_t port) : port(port) {};
-        int recv_request(string &request, int client_fd);
         int run();
 };
