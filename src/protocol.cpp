@@ -2,22 +2,35 @@
 #include <iostream>
 
 int Request::parse_request(string request) {
-    size_t crlf_pos = request.find("\r\n", 0);
-    this->start_line = request.substr(0, crlf_pos);
-    cout << crlf_pos << endl;
-    return parse_header(std::move(request.substr(crlf_pos + 2)));
+    size_t fir_crlf_pos = request.find("\r\n", 0), header_end_pos = request.find("\r\n\r\n");
+    this->start_line = request.substr(0, fir_crlf_pos);
+    this->request_body = request.substr(header_end_pos + 2);
+    return parse_request_line() && parse_header(std::move(request.substr(fir_crlf_pos + 2, header_end_pos + 2 - fir_crlf_pos)));
 }
 
 Request::Request(string request) {
     parse_request(request);
 }
 
-string Request::parse_url() {
-    size_t delim_pos = start_line.find("/");
-    if(delim_pos == string::npos) {
-        return "/error";
+int Request::parse_request_line() {
+    size_t prev = 0, p = 0;
+    while(p < start_line.size() && start_line[p] != ' ') {
+        p++;       
     }
-    return start_line.substr(delim_pos, start_line.find(" ", delim_pos) - delim_pos);
+    this->method = start_line.substr(prev, p);
+    while(p < start_line.size() && start_line[p] == ' ') p++;
+    prev = p;
+    while(p < start_line.size() && start_line[p] != ' ') {
+        p++;       
+    }
+    this->url = start_line.substr(prev, p - prev);
+    while(p < start_line.size() && start_line[p] == ' ') p++;
+    prev = p;
+    while(p < start_line.size() && start_line[p] != '\r') {
+        p++;       
+    }
+    this->http_version = start_line.substr(prev, p - prev);
+    return 0;
 }
 
 int Request::parse_header(const string &buffer) {

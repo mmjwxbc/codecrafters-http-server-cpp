@@ -16,7 +16,7 @@ class HttpServer {
         int handle_client_request(int client_fd);   
         string handle_echo(string &url);
         string handle_user_agent(Request &request);     
-        string handle_files(Request &request, string &url);     
+        string handle_files(Request &request);     
 
     public:
         HttpServer(uint16_t port, string dir) : port(port) {

@@ -188,11 +188,11 @@ int HttpServer::handle_client_request(int client_fd) {
     request_buffer.clear();
     return -1;
   }
-
   Request request(request_buffer.substr(0, request_length));
-  request_buffer.erase(0, request_length);
+  cout << request.get_url() << " " << request.get_method() << endl;
 
-  string url = request.parse_url();
+  request_buffer.erase(0, request_length);
+  string url = request.get_url();
   if (url == "/") {
     string respond("HTTP/1.1 200 OK\r\n\r\n");
     send_respond(respond, client_fd);
@@ -203,7 +203,7 @@ int HttpServer::handle_client_request(int client_fd) {
     string respond = handle_user_agent(request);
     send_respond(respond, client_fd);
   } else if (url.starts_with("/files/")) {
-    string respond = handle_files(request, url);
+    string respond = handle_files(request);
     send_respond(respond, client_fd);
   } else {
     string respond("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -213,18 +213,28 @@ int HttpServer::handle_client_request(int client_fd) {
   return 0;
 }
 
-string HttpServer::handle_files(Request &request, string &url) {
+string HttpServer::handle_files(Request &request) {
+  string url = request.get_url();
+  string method = request.get_method();
   string filename = url.substr(7);
   fs::path filepath = this->dir;
   filepath /= filename;
-  if (not filename.size() || not fs::exists(filepath)) {
+  if (method == "GET" && (not filename.size() || not fs::exists(filepath))) {
     return "HTTP/1.1 404 Not Found\r\n\r\n";
   }
-  ifstream file(filepath);
-  ostringstream respond;
-  stringstream buf;
-  buf << file.rdbuf();
-  respond << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
-          << "Content-Length: " <<  buf.str().size() <<"\r\n\r\n" << buf.str();
-  return respond.str();
+  if(method == "GET") {
+    ifstream file(filepath);
+    ostringstream respond;
+    stringstream buf;
+    buf << file.rdbuf();
+    respond << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+            << "Content-Length: " <<  buf.str().size() <<"\r\n\r\n" << buf.str();
+    return respond.str();
+  } else if(method == "POST") {
+    ofstream ofile(filepath, std::ios::binary);
+    ofile << request.get_request_body().data();
+    return "HTTP/1.1 201 Created\r\n\r\n";
+  } else {
+    return "HTTP/1.1 301 Not Found\r\n\r\n";
+  }
 }
