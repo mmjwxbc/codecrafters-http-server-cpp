@@ -56,9 +56,13 @@ int HttpServer::run() {
 
   std::cout << "Waiting for a client to connect...\n";
 
-  accept(server_fd, (struct sockaddr *)&client_addr,
+  int client_fd = accept(server_fd, (struct sockaddr *)&client_addr,
          (socklen_t *)&client_addr_len);
   std::cout << "Client connected\n";
+
+  if(send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
+    perror("Failed to send 200 respond:");
+  }
 
   close(server_fd);
 
