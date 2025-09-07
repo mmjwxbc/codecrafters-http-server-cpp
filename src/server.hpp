@@ -1,6 +1,7 @@
 #pragma once
 #include "protocol.hpp"
 #include <cstdint>
+#include <sstream>
 #include <string>
 using namespace std;
 class HttpServer {
@@ -14,7 +15,7 @@ class HttpServer {
         int recv_request(string &request, int client_fd);
         int send_respond(string &respond, int client_fd);
         int handle_client_request(int client_fd);   
-        string handle_echo(string &url);
+        string handle_echo(Request &request);
         string handle_user_agent(Request &request);     
         string handle_files(Request &request);     
 

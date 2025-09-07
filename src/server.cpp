@@ -1,6 +1,7 @@
 #include "server.hpp"
 #include "protocol.hpp"
 #include "threadpool.h"
+#include "utils.h"
 #include <arpa/inet.h>
 #include <cctype>
 #include <cstdio>
@@ -149,14 +150,28 @@ int HttpServer::parse_con_len(string &request, size_t con_len_pos,
   return cur_length;
 }
 
-string HttpServer::handle_echo(string &url) {
+string HttpServer::handle_echo(Request &request) {
+  string url = request.get_url();
   string echo_str = url.substr(6);
   ostringstream respond;
   respond << "HTTP/1.1 200 OK\r\n"
-          << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
-                                            // status line
-          << "Content-Length: " << echo_str.size() << "\r\n\r\n"
-          << echo_str;
+          << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
+                                             // status line
+  auto header_values = request.get_header_values();
+  if (header_values.find("Accept-Encoding") != header_values.end()) {
+    vector<unsigned char> output;
+    gzip_compress(echo_str, output);
+    respond << "Content-Length: " << output.size() << "\r\n";
+    respond << "Content-Encoding" << header_values["Accept-Encoding"];
+    respond << "\r\n\r\n";
+    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
+    respond << body_str;
+  } else {
+    respond << "Content-Length: " << echo_str.size();
+    respond << "\r\n\r\n";
+    respond << echo_str.data();
+  }
+
   return respond.str();
 }
 
@@ -172,11 +187,22 @@ string HttpServer::handle_user_agent(Request &request) {
   ostringstream respond;
   auto header_values = request.get_header_values();
   respond << "HTTP/1.1 200 OK\r\n"
-          << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
+          << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
                                             // status line
-          << "Content-Length: " << header_values["User-Agent"].size()
-          << "\r\n\r\n"
-          << header_values["User-Agent"].data();
+  auto headers = request.get_header_values();
+  if (headers.find("Accept-Encoding") != headers.end()) {
+    vector<unsigned char> output;
+    gzip_compress(header_values["Accept-Encoding"], output);
+    respond << "Content-Length: " << output.size() << "\r\n";
+    respond << headers["Accept-Encoding"];
+    respond << "\r\n\r\n";
+    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
+    respond << body_str;
+  } else {
+    respond << "Content-Length: " << header_values["User-Agent"].size();
+    respond << "\r\n\r\n";
+    respond << header_values["User-Agent"].data();
+  }
   return respond.str();
 }
 
@@ -197,7 +223,7 @@ int HttpServer::handle_client_request(int client_fd) {
     string respond("HTTP/1.1 200 OK\r\n\r\n");
     send_respond(respond, client_fd);
   } else if (url.starts_with("/echo/")) {
-    string respond = handle_echo(url);
+    string respond = handle_echo(request);
     send_respond(respond, client_fd);
   } else if (url.starts_with("/user-agent")) {
     string respond = handle_user_agent(request);
@@ -222,15 +248,29 @@ string HttpServer::handle_files(Request &request) {
   if (method == "GET" && (not filename.size() || not fs::exists(filepath))) {
     return "HTTP/1.1 404 Not Found\r\n\r\n";
   }
-  if(method == "GET") {
+  if (method == "GET") {
     ifstream file(filepath);
     ostringstream respond;
     stringstream buf;
+    auto headers = request.get_headers();
+    auto header_values = request.get_header_values();
     buf << file.rdbuf();
-    respond << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
-            << "Content-Length: " <<  buf.str().size() <<"\r\n\r\n" << buf.str();
+    respond << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n";
+    if (headers.find("Accept-Encoding") != headers.end()) {
+      vector<unsigned char> output;
+      gzip_compress(buf.str(), output);
+      respond << "Content-Length: " << output.size() << "\r\n";
+      respond << headers["Accept-Encoding"];
+      respond << "\r\n\r\n";
+    string body_str(reinterpret_cast<const char*>(output.data()), output.size());
+    respond << body_str;
+    } else {
+      respond << "Content-Length: " << buf.str().size();
+      respond << "\r\n\r\n";
+      respond << buf.str().data();
+    }
     return respond.str();
-  } else if(method == "POST") {
+  } else if (method == "POST") {
     ofstream ofile(filepath, std::ios::binary);
     ofile << request.get_request_body().data();
     return "HTTP/1.1 201 Created\r\n\r\n";
