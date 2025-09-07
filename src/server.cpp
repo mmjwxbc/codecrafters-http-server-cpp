@@ -166,8 +166,8 @@ string HttpServer::handle_echo(Request &request) {
     gzip_compress(echo_str, output);
 
     respond << "Content-Type: text/plain\r\n";
-    respond << "Content-Encoding: " << header_values["Accept-Encoding"]
-            << "\r\n";
+    respond << "Content-Encoding: " << "gzip\r\n";
+
     respond << "Content-Length: " << output.size() << "\r\n";
     respond << "\r\n\r\n";
     string body_str(reinterpret_cast<const char *>(output.data()),
@@ -204,8 +204,7 @@ string HttpServer::handle_user_agent(Request &request) {
     gzip_compress(header_values["Accept-Encoding"], output);
 
     respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
-    respond << "Content-Encoding: " << header_values["Accept-Encoding"]
-            << "\r\n";
+    respond << "Content-Encoding: " << "gzip\r\n";
 
     respond << "Content-Length: " << output.size() << "\r\n";
     respond << "\r\n\r\n";
@@ -277,8 +276,7 @@ string HttpServer::handle_files(Request &request) {
       gzip_compress(buf.str(), output);
 
       respond << "Content-Type: application/octet-stream\r\n";
-      respond << "Content-Encoding: " << header_values["Accept-Encoding"]
-              << "\r\n";
+      respond << "Content-Encoding: " << "gzip\r\n";
       respond << "Content-Length: " << output.size() << "\r\n";
 
       respond << "\r\n\r\n";
