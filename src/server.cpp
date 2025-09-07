@@ -162,7 +162,7 @@ string HttpServer::handle_echo(Request &request) {
     vector<unsigned char> output;
     gzip_compress(echo_str, output);
     respond << "Content-Length: " << output.size() << "\r\n";
-    respond << "Content-Encoding" << header_values["Accept-Encoding"];
+    respond << "Content-Encoding: " << header_values["Accept-Encoding"];
     respond << "\r\n\r\n";
     string body_str(reinterpret_cast<const char*>(output.data()), output.size());
     respond << body_str;
