@@ -256,7 +256,7 @@ int HttpServer::handle_client_request(int client_fd) {
   }
   while (keep_connect) {
     int request_length = recv_request(request_buffer, client_fd);
-    if(request_length == 0) {
+    if(request_length == 0 || request_length == -1) {
       break;
     }
     if (request_length != -2) {
