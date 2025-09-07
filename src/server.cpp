@@ -76,20 +76,16 @@ int HttpServer::run() {
   request_buffer.erase(0, request_length);
 
   string url = request.parse_url();
-  cout << url << endl;
   if (url == "/") {
-    // if (send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
-    //   perror("Failed to send 200 respond:");
-    // }
     string respond("HTTP/1.1 200 OK\r\n\r\n");
     send_respond(respond, client_fd);
   } else if (url.starts_with("/echo/")) {
     string respond = handle_echo(url);
     send_respond(respond, client_fd);
+  } else if(url.starts_with("/user-agent")) {
+    string respond = handle_user_agent(request, client_fd);
+    send_respond(respond, client_fd);
   } else {
-    // if (send(client_fd, "HTTP/1.1 404 Not Found\r\n\r\n", 26, 0) != 26) {
-    //   perror("Failed to send 404 respond:");
-    // }
     string respond("HTTP/1.1 404 Not Found\r\n\r\n");
     send_respond(respond, client_fd);
   }
@@ -115,13 +111,13 @@ int HttpServer::recv_request(string &request, int client_fd) {
       return -1;
     }
     request.append(buffer, n);
-    if ((header_end_pos = request.find("\r\n")) != string::npos) {
+    if ((header_end_pos = request.find("\r\n\r\n")) != string::npos) {
       break;
     }
   }
   con_len_pos = request.find("Content-Length");
   tra_en_pos = request.find("Transfer-Encoding: chunked");
-  request_length = header_end_pos + 2;
+  request_length = header_end_pos + 4;
   if (con_len_pos != string::npos) {
     size_t content_len =
         parse_con_len(request, con_len_pos, header_end_pos, client_fd);
@@ -188,4 +184,15 @@ int HttpServer::send_respond(string &respond, int client_fd) {
     perror("Failed to send respond:");
   }
   return respond.size();
+}
+
+string HttpServer::handle_user_agent(Request &request, int client_fd) {
+    ostringstream respond;
+    auto header_values = request.get_header_values();
+    respond << "HTTP/1.1 200 OK\r\n"
+    << "Content-Type: text/plain\r\n" // CRLF that marks the end of the
+                                        // status line
+    << "Content-Length: " << header_values["User-Agent"].size() << "\r\n\r\n"
+    << header_values["User-Agent"].data();
+    return respond.str();
 }
