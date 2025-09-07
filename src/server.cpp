@@ -154,19 +154,21 @@ string HttpServer::handle_echo(Request &request) {
   string url = request.get_url();
   string echo_str = url.substr(6);
   ostringstream respond;
-  respond << "HTTP/1.1 200 OK\r\n"
-          << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
+  respond << "HTTP/1.1 200 OK\r\n";
+           // CRLF that marks the end of the
                                              // status line
   auto header_values = request.get_header_values();
   if (header_values.find("Accept-Encoding") != header_values.end()) {
     vector<unsigned char> output;
     gzip_compress(echo_str, output);
-    respond << "Content-Length: " << output.size() << "\r\n";
     respond << "Content-Encoding: " << header_values["Accept-Encoding"];
+    respond << "Content-Type: text/plain\r\n";
+    respond << "Content-Length: " << output.size() << "\r\n";
     respond << "\r\n\r\n";
     string body_str(reinterpret_cast<const char*>(output.data()), output.size());
     respond << body_str;
   } else {
+    respond << "Content-Type: text/plain\r\n";
     respond << "Content-Length: " << echo_str.size();
     respond << "\r\n\r\n";
     respond << echo_str.data();
