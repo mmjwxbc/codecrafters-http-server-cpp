@@ -8,4 +8,4 @@
 
 set -e # Exit on failure
 
-exec ./build/main "$@"
+exec ./build/server "$@"

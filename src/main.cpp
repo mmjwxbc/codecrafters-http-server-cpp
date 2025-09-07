@@ -10,4 +10,5 @@
 
 int main(int argc, char **argv) {
   HttpServer httpserver(4221);
+  return httpserver.run();
 }
