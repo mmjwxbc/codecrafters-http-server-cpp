@@ -8,6 +8,15 @@
 #include <netdb.h>
 
 int main(int argc, char **argv) {
-  HttpServer httpserver(4221);
+  bool has_dir = false;
+  string dir;
+  for(int i = 1; i < argc; i++) {
+    if(strcmp(argv[i], "--directory") == 0) {
+      has_dir = false;
+      dir = string(argv[i + 1]);
+      i++;
+    }
+  }
+  HttpServer httpserver(4221, dir);
   return httpserver.run();
 }

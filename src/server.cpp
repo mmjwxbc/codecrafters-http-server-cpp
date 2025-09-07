@@ -1,19 +1,23 @@
 #include "server.hpp"
 #include "protocol.hpp"
+#include "threadpool.h"
 #include <arpa/inet.h>
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <netdb.h>
+#include <ostream>
 #include <sstream>
 #include <string>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
-#include "threadpool.h"
 using namespace std;
+namespace fs = std::filesystem;
 int HttpServer::run() {
   // Flush after every cout / cerr
   cout << unitbuf;
@@ -164,7 +168,7 @@ int HttpServer::send_respond(string &respond, int client_fd) {
   return respond.size();
 }
 
-string HttpServer::handle_user_agent(Request &request, int client_fd) {
+string HttpServer::handle_user_agent(Request &request) {
   ostringstream respond;
   auto header_values = request.get_header_values();
   respond << "HTTP/1.1 200 OK\r\n"
@@ -196,7 +200,10 @@ int HttpServer::handle_client_request(int client_fd) {
     string respond = handle_echo(url);
     send_respond(respond, client_fd);
   } else if (url.starts_with("/user-agent")) {
-    string respond = handle_user_agent(request, client_fd);
+    string respond = handle_user_agent(request);
+    send_respond(respond, client_fd);
+  } else if (url.starts_with("/files/")) {
+    string respond = handle_files(request, url);
     send_respond(respond, client_fd);
   } else {
     string respond("HTTP/1.1 404 Not Found\r\n\r\n");
@@ -204,4 +211,20 @@ int HttpServer::handle_client_request(int client_fd) {
   }
   close(client_fd);
   return 0;
+}
+
+string HttpServer::handle_files(Request &request, string &url) {
+  string filename = url.substr(7);
+  fs::path filepath = this->dir;
+  filepath /= filename;
+  if (not filename.size() || not fs::exists(filepath)) {
+    return "HTTP/1.1 404 Not Found\r\n\r\n";
+  }
+  ifstream file(filepath);
+  ostringstream respond;
+  stringstream buf;
+  buf << file.rdbuf();
+  respond << "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+          << "Content-Length: " <<  buf.str().size() <<"\r\n\r\n" << buf.str();
+  return respond.str();
 }
