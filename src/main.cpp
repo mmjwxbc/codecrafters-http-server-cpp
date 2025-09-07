@@ -1,4 +1,3 @@
-#include <iostream>
 #include <cstdlib>
 #include "server.hpp"
 #include <cstring>

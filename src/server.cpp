@@ -1,27 +1,31 @@
 #include "server.hpp"
+#include "protocol.hpp"
 #include <arpa/inet.h>
+#include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
 #include <netdb.h>
+#include <string>
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <unistd.h>
-
+using namespace std;
 int HttpServer::run() {
-  // Flush after every std::cout / std::cerr
-  std::cout << std::unitbuf;
-  std::cerr << std::unitbuf;
+  // Flush after every cout / cerr
+  cout << unitbuf;
+  cerr << unitbuf;
 
   // You can use print statements as follows for debugging, they'll be visible
   // when running tests.
-  std::cout << "Logs from your program will appear here!\n";
+  cout << "Logs from your program will appear here!\n";
 
   // Uncomment this block to pass the first stage
 
   int server_fd = socket(AF_INET, SOCK_STREAM, 0);
   if (server_fd < 0) {
-    std::cerr << "Failed to create server socket\n";
+    cerr << "Failed to create server socket\n";
     return 1;
   }
 
@@ -30,7 +34,7 @@ int HttpServer::run() {
   int reuse = 1;
   if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &reuse, sizeof(reuse)) <
       0) {
-    std::cerr << "setsockopt failed\n";
+    cerr << "setsockopt failed\n";
     return 1;
   }
 
@@ -41,30 +45,122 @@ int HttpServer::run() {
 
   if (bind(server_fd, (struct sockaddr *)&server_addr, sizeof(server_addr)) !=
       0) {
-    std::cerr << "Failed to bind to port 4221\n";
+    cerr << "Failed to bind to port 4221\n";
     return 1;
   }
 
   int connection_backlog = 5;
   if (listen(server_fd, connection_backlog) != 0) {
-    std::cerr << "listen failed\n";
+    cerr << "listen failed\n";
     return 1;
   }
 
   struct sockaddr_in client_addr;
   int client_addr_len = sizeof(client_addr);
 
-  std::cout << "Waiting for a client to connect...\n";
+  cout << "Waiting for a client to connect...\n";
 
   int client_fd = accept(server_fd, (struct sockaddr *)&client_addr,
-         (socklen_t *)&client_addr_len);
-  std::cout << "Client connected\n";
+                         (socklen_t *)&client_addr_len);
+  cout << "Client connected\n";
 
-  if(send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
-    perror("Failed to send 200 respond:");
+  string request_buffer;
+  size_t request_length;
+  if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
+    cerr << "failed to recv a complete request" << endl;
+    request_buffer.clear();
   }
+
+  Request request(request_buffer.substr(0, request_length));
+  request_buffer.erase(0, request_length);
+
+    string url = request.parse_url();
+    cout << url << endl;
+    if(url != "/") {
+        if (send(client_fd, "HTTP/1.1 404 Not Found\r\n\r\n", 26, 0) != 26) {
+            perror("Failed to send 404 respond:");
+        }
+    } else {
+        if (send(client_fd, "HTTP/1.1 200 OK\r\n\r\n", 19, 0) != 19) {
+            perror("Failed to send 200 respond:");
+        }
+    }
+
+
 
   close(server_fd);
 
   return 0;
+}
+
+int HttpServer::recv_request(string &request, int client_fd) {
+  size_t con_len_pos, tra_en_pos, header_end_pos, request_length;
+  char buffer[65535];
+  while (true) {
+    ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
+    if (n == 0) {
+      cerr << "client close the connection" << endl;
+      return -1;
+    } else if (n < 0) {
+      perror("recv failed:");
+      return -1;
+    } else if (n > 65536) {
+      perror("out bound of buffer");
+      return -1;
+    }
+    request.append(buffer, n);
+    if ((header_end_pos = request.find("\r\n")) != string::npos) {
+      break;
+    }
+  }
+  con_len_pos = request.find("Content-Length");
+  tra_en_pos = request.find("Transfer-Encoding: chunked");
+  request_length = header_end_pos + 2;
+  if (con_len_pos != string::npos) {
+    size_t content_len =
+        parse_con_len(request, con_len_pos, header_end_pos, client_fd);
+    request_length += content_len;
+  } else if (tra_en_pos != string::npos) {
+    parse_tra_enc(request, tra_en_pos, header_end_pos, client_fd);
+  }
+  return request_length;
+};
+
+int HttpServer::parse_tra_enc(string &request, size_t tra_enc_pos,
+                              size_t header_end_pos, int client_fd) {
+  return -1;
+}
+int HttpServer::parse_con_len(string &request, size_t con_len_pos,
+                              size_t header_end_pos, int client_fd) {
+  size_t line_end_pos = request.find("\r\n", con_len_pos);
+  string line =
+      request.substr(con_len_pos + 14, line_end_pos - con_len_pos - 14);
+  if (line_end_pos == string::npos) {
+    perror("failed to parse content length");
+    return -1;
+  }
+  int p = 0;
+  while (isdigit(line[p]) == false) {
+    p++;
+  }
+  line.append("\0");
+  size_t conten_length = atoi(line.c_str() + p);
+  size_t cur_length = request.size() - (header_end_pos + 2);
+  while (cur_length < conten_length) {
+    char buffer[65535];
+    ssize_t n = recv(client_fd, buffer, sizeof(buffer), 0);
+    if (n == 0) {
+      cerr << "client close the connection" << endl;
+      return -1;
+    } else if (n < 0) {
+      perror("recv failed:");
+      return -1;
+    } else if (n > 65536) {
+      perror("out bound of buffer");
+      return -1;
+    }
+    request.append(buffer, n);
+    cur_length = request.size() - (header_end_pos + 2);
+  }
+  return cur_length;
 }
