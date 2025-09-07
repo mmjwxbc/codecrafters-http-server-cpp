@@ -1,6 +1,7 @@
 #pragma once
 #include <string>
 #include <unordered_map>
+#include <vector>
 using namespace std;
 class Request {
 private:
@@ -38,4 +39,14 @@ public:
   const string& get_request_body() {
     return this->request_body;
   }
+
+  const string& get_http_version() {
+    return this->http_version;
+  }
 };
+
+typedef struct Response {
+  string response_line;
+  vector<string> headers;
+  string respond_body;
+}Response;

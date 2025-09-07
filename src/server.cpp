@@ -150,155 +150,181 @@ int HttpServer::parse_con_len(string &request, size_t con_len_pos,
   return cur_length;
 }
 
-string HttpServer::handle_echo(Request &request) {
+Response HttpServer::handle_echo(Request &request) {
   string url = request.get_url();
   string echo_str = url.substr(6);
-  ostringstream respond;
-  respond << "HTTP/1.1 200 OK\r\n";
+  Response respond;
+  // ostringstream respond;
+  // respond << "HTTP/1.1 200 OK\r\n";
+  respond.response_line = "HTTP/1.1 200 OK\r\n";
   // CRLF that marks the end of the
   // status line
   auto headers = request.get_headers();
   auto header_values = request.get_header_values();
+  auto &respond_headers = respond.headers;
   if (headers.find("Accept-Encoding") != headers.end() &&
       header_values["Accept-Encoding"].find("gzip") != string::npos) {
 
     vector<unsigned char> output;
     gzip_compress(echo_str, output);
-
-    respond << "Content-Type: text/plain\r\n";
-    respond << "Content-Encoding: " << "gzip\r\n";
-
-    respond << "Content-Length: " << output.size();
-    respond << "\r\n\r\n";
+    respond_headers.emplace_back("Content-Type: text/plain\r\n");
+    respond_headers.emplace_back("Content-Encoding: gzip\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
-    respond << body_str;
-    for(int i = 0; i < body_str.size(); i++) {
-      printf("%02x ", (uint8_t)body_str[i]);
-    }
-    puts("");
+    respond.respond_body = std::move(body_str);
+    // for(int i = 0; i < body_str.size(); i++) {
+    //   printf("%02x ", (uint8_t)body_str[i]);
+    // }
+    // puts("");
   } else {
-    respond << "Content-Type: text/plain\r\n";
-    respond << "Content-Length: " << echo_str.size();
-    respond << "\r\n\r\n";
-    respond << echo_str.data();
+    respond_headers.emplace_back("Content-Type: text/plain\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(echo_str.size()) + "\r\n");
+    respond.respond_body = std::move(echo_str);
   }
 
-  return respond.str();
+  return respond;
 }
 
-int HttpServer::send_respond(string &respond, int client_fd) {
-  if (send(client_fd, respond.data(), respond.size(), 0) != respond.size()) {
+int send_bytes(string &data, int client_fd) {
+  if (send(client_fd, data.data(), data.size(), 0) != data.size()) {
     return -1;
     perror("Failed to send respond:");
   }
-  return respond.size();
+  return data.size();
 }
 
-string HttpServer::handle_user_agent(Request &request) {
-  ostringstream respond;
+int HttpServer::send_respond(Response &response, int client_fd) {
+  int nbytes = 0;
+  nbytes += send_bytes(response.response_line, client_fd);
+  for(auto header : response.headers) {
+      nbytes += send_bytes(header, client_fd);
+  }
+  nbytes += send(client_fd, "\r\n", 2, 0);
+  nbytes += send_bytes(response.respond_body, client_fd);
+  return nbytes;
+}
+
+Response HttpServer::handle_user_agent(Request &request) {
+  Response respond;
   auto header_values = request.get_header_values();
-  respond << "HTTP/1.1 200 OK\r\n";
+  respond.response_line = "HTTP/1.1 200 OK\r\n";
   // status line
   auto headers = request.get_header_values();
+  auto &respond_headers = respond.headers;
   if (headers.find("Accept-Encoding") != headers.end() &&
       header_values["Accept-Encoding"].find("gzip") != string::npos) {
 
     vector<unsigned char> output;
     gzip_compress(header_values["Accept-Encoding"], output);
-
-    respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
-    respond << "Content-Encoding: " << "gzip\r\n";
-
-    respond << "Content-Length: " << output.size();
-    respond << "\r\n\r\n";
+    respond_headers.emplace_back("Content-Type: text/plain\r\n");
+    respond_headers.emplace_back("Content-Encoding: gzip\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
     string body_str(reinterpret_cast<const char *>(output.data()),
                     output.size());
-    respond << body_str;
+    respond.respond_body = std::move(body_str);
   } else {
-    respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
-    respond << "Content-Length: " << header_values["User-Agent"].size();
-    respond << "\r\n\r\n";
-    respond << header_values["User-Agent"].data();
+    respond_headers.emplace_back("Content-Type: text/plain\r\n");
+    respond_headers.emplace_back("Content-Length: " + to_string(header_values["User-Agent"].size()) + "\r\n");
+    respond.respond_body = header_values["User-Agent"].data();
   }
-  return respond.str();
+  return respond;
 }
 
 int HttpServer::handle_client_request(int client_fd) {
   string request_buffer;
   size_t request_length;
-  if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
-    cerr << "failed to recv a complete request" << endl;
-    request_buffer.clear();
-    return -1;
-  }
-  Request request(request_buffer.substr(0, request_length));
-  cout << request.get_url() << " " << request.get_method() << endl;
+  bool keep_connect = true, connect_close = false;
+  while(keep_connect) {
+    if ((request_length = recv_request(request_buffer, client_fd)) < 0) {
+      cerr << "failed to recv a complete request" << endl;
+      request_buffer.clear();
+      return -1;
+    }
+    Request request(request_buffer.substr(0, request_length));
+    // cout << request.get_url() << " " << request.get_method() << endl;
+    if(request.get_http_version() == "HTTP/1.1") {
+      keep_connect = true;
+    } else {
+      keep_connect = false;
+    }
+    auto &header_values = request.get_header_values();
 
-  request_buffer.erase(0, request_length);
-  string url = request.get_url();
-  if (url == "/") {
-    string respond("HTTP/1.1 200 OK\r\n\r\n");
-    send_respond(respond, client_fd);
-  } else if (url.starts_with("/echo/")) {
-    string respond = handle_echo(request);
-    send_respond(respond, client_fd);
-  } else if (url.starts_with("/user-agent")) {
-    string respond = handle_user_agent(request);
-    send_respond(respond, client_fd);
-  } else if (url.starts_with("/files/")) {
-    string respond = handle_files(request);
-    send_respond(respond, client_fd);
-  } else {
-    string respond("HTTP/1.1 404 Not Found\r\n\r\n");
-    send_respond(respond, client_fd);
+
+    request_buffer.erase(0, request_length);
+    string url = request.get_url();
+    Response response;
+    if (url == "/") {
+      response.response_line = "HTTP/1.1 200 OK\r\n\r\n";
+    } else if (url.starts_with("/echo/")) {
+      response = handle_echo(request);
+    } else if (url.starts_with("/user-agent")) {
+      response = handle_user_agent(request);
+    } else if (url.starts_with("/files/")) {
+      response = handle_files(request);
+    } else {
+      response.response_line = "HTTP/1.1 404 Not Found\r\n\r\n";
+    }
+    if(header_values.find("Connection") != header_values.end()) {
+      if(header_values.at("Connection") == "close") {
+        keep_connect = false;
+        response.headers.emplace_back("Connection: close\r\n");
+      }
+    }
+    
+    send_respond(response, client_fd);
   }
+
   close(client_fd);
   return 0;
 }
 
-string HttpServer::handle_files(Request &request) {
+Response HttpServer::handle_files(Request &request) {
   string url = request.get_url();
   string method = request.get_method();
   string filename = url.substr(7);
   fs::path filepath = this->dir;
   filepath /= filename;
+
+    Response response;
   if (method == "GET" && (not filename.size() || not fs::exists(filepath))) {
-    return "HTTP/1.1 404 Not Found\r\n\r\n";
+    response.response_line = "HTTP/1.1 404 Not Found\r\n\r\n";
+    return response;
   }
   if (method == "GET") {
     ifstream file(filepath);
-    ostringstream respond;
     stringstream buf;
     auto headers = request.get_headers();
     auto header_values = request.get_header_values();
+    auto &respond_headers = response.headers;
     buf << file.rdbuf();
-    respond << "HTTP/1.1 200 OK\r\n";
+    response.response_line = "HTTP/1.1 200 OK\r\n";
     if (headers.find("Accept-Encoding") != headers.end() &&
         header_values["Accept-Encoding"].find("gzip") != string::npos) {
       vector<unsigned char> output;
       gzip_compress(buf.str(), output);
 
-      respond << "Content-Type: application/octet-stream\r\n";
-      respond << "Content-Encoding: " << "gzip\r\n";
-      respond << "Content-Length: " << output.size();
+      respond_headers.emplace_back("Content-Type: application/octet-stream\r\n");
+      respond_headers.emplace_back("Content-Encoding: gzip\r\n");
+      respond_headers.emplace_back("Content-Length: " + to_string(output.size()) + "\r\n");
 
-      respond << "\r\n\r\n";
       string body_str(reinterpret_cast<const char *>(output.data()),
                       output.size());
-      respond << body_str;
+      response.respond_body = std::move(body_str);
     } else {
-      respond << "Content-Type: application/octet-stream\r\n";
-      respond << "Content-Length: " << buf.str().size();
-      respond << "\r\n\r\n";
-      respond << buf.str().data();
+      respond_headers.emplace_back("Content-Type: application/octet-stream\r\n");
+      respond_headers.emplace_back("Content-Length: " + to_string(buf.str().size()) + "\r\n");
+      response.respond_body = std::move(buf.str().size());
     }
-    return respond.str();
+    file.close();
+    return response;
   } else if (method == "POST") {
     ofstream ofile(filepath, std::ios::binary);
     ofile << request.get_request_body().data();
-    return "HTTP/1.1 201 Created\r\n\r\n";
+    ofile.close();
+    response.response_line = "HTTP/1.1 201 Created\r\n\r\n";
   } else {
-    return "HTTP/1.1 301 Not Found\r\n\r\n";
+    response.response_line =  "HTTP/1.1 301 Not Found\r\n\r\n";
   }
+  return response;
 }
