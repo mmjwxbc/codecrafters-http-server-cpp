@@ -213,6 +213,7 @@ string HttpServer::handle_user_agent(Request &request) {
                     output.size());
     respond << body_str;
   } else {
+    respond << "Content-Type: text/plain\r\n"; // CRLF that marks the end of the
     respond << "Content-Length: " << header_values["User-Agent"].size();
     respond << "\r\n\r\n";
     respond << header_values["User-Agent"].data();
